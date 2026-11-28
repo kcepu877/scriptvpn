@@ -1,0 +1,5 @@
+1095fdedf475fed9c2ecdb9ea5e218a6015ae8926e40dcd530ca5e5140770ece  dnstt-server-linux-arm64.tar.gz
+2e8b8633c7779e4ab271124f05285f563fae946b7f6cb7c364b74dbbcc2c5172  dropbear-2019.78-linux-amd64.tar.gz
+363f483c3c902296b43544a2b642b5f00740e4d44056737df526322040a5aa5a  slowdns-epro-linux-amd64.tar.gz
+8a82c484b448b9d6c40f616ee9f0a37f91a1f5bde4bd1ab05b9b48a45e932027  dropbear-2019.78-linux-arm64.tar.gz
+f6780c009d43a9d462f5499047f30dc22ad13a3d419e918e337fbbbd91f3d36d  dnstt-server-linux-amd64.tar.gz
