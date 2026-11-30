@@ -2,7 +2,7 @@
 
 > Version: **5.6.1** (Enterprise Release — EL9 & EL10) — see [CHANGELOG.md](CHANGELOG.md).
 
-AutoScript VPN & Tunneling Management System, engineered and extremized for **Enterprise Linux 9 & 10** (**Rocky Linux 9–10**, **RHEL 9–10**, **AlmaLinux 9–10**, **Oracle Linux 9–10**).
+AutoScript VPN & Tunneling Management System, engineered and extremized for **Enterprise Linux 9 & 10** (**Rocky Linux 9–10**, **RHEL 9–10**, **AlmaLinux 9–10**, **Oracle Linux 9–10**, **TESTER Ubuntu (22.04 / 24.04 LTS) & Debian (11 / 12)**).
 
 Enterprise-grade multi-protocol tunneling platform supporting **SSH All-Protocol** (OpenSSH, Prebuilt Hardened Dropbear 2019.78, Direct SSH SSL/TLS, SSH-WS, Prebuilt SlowDNS DNSTT, OpenVPN), **NoobzVPN**, **VLESS**, **VMESS**, and **Trojan** with full WebSocket (`ws`), HTTPUpgrade (`hu`), XHTTP (`xhttp`), and gRPC transport matrix, **SmartDNS / RDNS Split Routing** with media CDN direct bypass (>99% bandwidth savings), fronted by HAProxy + Nginx HTTP/1.1 & HTTP/2, extreme 1 vCPU / 1 GB RAM kernel/ZRAM optimization, and a zero-downtime high-concurrency **Go RESTful API daemon** protected by **5-Layer Strict SHA-256 + Canonical HMAC-SHA256 verification**.
 
@@ -112,6 +112,11 @@ All Xray protocols share unified TLS termination on `:443` / `:8443` (ALPN `h2, 
 ### 1-Line Installation Command (EL9 & EL10)
 ```bash
 dnf install -y wget curl openssl && curl -fsSL --proto '=https' --tlsv1.2 -o install.sh https://raw.githubusercontent.com/kcepu877/scriptvpn/main/install.sh && chmod +x install.sh && ./install.sh
+```
+
+### 1-Line Installation Command Ubuntu (22.04 / 24.04 LTS) & Debian (11 / 12)
+```bash
+apt-get update -y && apt-get install -y wget curl openssl ca-certificates && curl -fsSL --proto '=https' --tlsv1.2 -o install.sh https://raw.githubusercontent.com/kcepu877/scriptvpn/main/install.sh && chmod +x install.sh && ./install.sh
 ```
 
 ### Standalone API Server Install / Upgrade
