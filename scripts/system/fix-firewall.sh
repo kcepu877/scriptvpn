@@ -10,6 +10,7 @@
 # ========================================================
 set -u
 
+[[ -f /usr/local/sbin/lib/os-helper.sh ]] && . /usr/local/sbin/lib/os-helper.sh
 [[ -f /usr/local/sbin/lib/common.sh ]] && . /usr/local/sbin/lib/common.sh
 
 if ! declare -F info >/dev/null 2>&1; then
@@ -40,7 +41,7 @@ apply_firewalld() {
   fi
   systemctl enable firewalld --now >/dev/null 2>&1 || true
 
-  if ! systemctl is-active --quiet firewalld 2>/dev/null; then
+  if ! is_debian 2>/dev/null && ! systemctl is-active --quiet firewalld 2>/dev/null; then
     log_warn "firewalld is not active; skipping firewall-cmd rules."
     return 0
   fi

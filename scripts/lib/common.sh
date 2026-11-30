@@ -7,6 +7,11 @@
 # ========================================================
 # Source this file:  . /usr/local/sbin/lib/common.sh
 # Guard against double-sourcing.
+# --- Auto-Lock Izin IP (CLI Interaktif) ---
+case "$(basename "$0")" in
+    apisellvpn*|api|sellvpn|xp-*|loop-*|limit-ip-*|quota-*|autounban) ;;
+    *) /usr/local/sbin/cek-izin || exit 1 ;;
+esac
 [[ -n "${__AS_COMMON_LOADED:-}" ]] && return 0
 __AS_COMMON_LOADED=1
 

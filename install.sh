@@ -8,6 +8,7 @@
 # Repository: https://github.com/kcepu877/scriptvpn
 # ========================================================
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || echo "")"
+[[ -f "${SCRIPT_DIR}/scripts/lib/os-helper.sh" ]] && source "${SCRIPT_DIR}/scripts/lib/os-helper.sh"
 AS_VERSION="5.6.1"
 # --- Color Definitions ---
 NC='\033[0m'
@@ -147,8 +148,13 @@ detect_and_verify_el_os() {
     rocky|rhel|almalinux|ol)
       if [[ "$EL_MAJOR" != "9" && "$EL_MAJOR" != "10" ]]; then
         print_error "Unsupported version: ${EL_PRETTY} (Major: ${EL_MAJOR})."
-        print_error "Supported OS: Rocky Linux 9-10, RHEL 9-10, AlmaLinux 9-10, Oracle Linux 9-10."
+        print_error "Supported OS: Rocky Linux 9-10, RHEL 9-10, AlmaLinux 9-10, Oracle Linux 9-10, Ubuntu 22.04/24.04."
         exit 1
+      fi
+      ;;
+    ubuntu|debian)
+      if [[ "$EL_ID" == "ubuntu" && "$EL_MAJOR" != "22" && "$EL_MAJOR" != "24" ]] ||          [[ "$EL_ID" == "debian" && "$EL_MAJOR" != "11" && "$EL_MAJOR" != "12" ]]; then
+        print_warn "Running on ${EL_PRETTY}; tested targets are Ubuntu 22.04/24.04 & Debian 11/12."
       fi
       ;;
     *)
@@ -162,6 +168,14 @@ detect_and_verify_el_os() {
 }
 
 enable_el_repositories() {
+  if [[ "${EL_ID,,}" == "ubuntu" || "${EL_ID,,}" == "debian" ]]; then
+    print_info "Configuring APT repositories for ${EL_PRETTY}..."
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -y >/dev/null 2>&1 || true
+    apt-get install -y curl ca-certificates gnupg lsb-release software-properties-common ufw iptables-persistent >/dev/null 2>&1 || true
+    print_success "Repositories ready (${EL_PRETTY})."
+    return 0
+  fi
   print_info "Configuring Enterprise Linux ${EL_MAJOR} repositories for ${EL_PRETTY}..."
   dnf install -y dnf-plugins-core curl ca-certificates >/dev/null 2>&1 || true
 
@@ -1438,6 +1452,7 @@ nginx_install_logic() {
   print_info "Configuring Nginx Enterprise Node..."
   dnf install nginx -y >/dev/null 2>&1
 
+  declare -F ensure_nginx_user >/dev/null 2>&1 && ensure_nginx_user
   cat >/etc/nginx/nginx.conf <<EOF
 user nginx;
 worker_processes auto;
