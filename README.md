@@ -156,7 +156,7 @@ Thank you to all contributors who help advance AutoScript VPN!
 <table align="center">
   <tr>
     <td align="center" width="120px">
-      <a href="https://github.com/kcepu877">
+      <a href="https://github.com/risqinf">
         <img src="https://avatars.githubusercontent.com/u/175401284?v=4" width="80px;" alt="kcepu877"/><br />
         <sub><b>kcepu877</b></sub>
       </a>
