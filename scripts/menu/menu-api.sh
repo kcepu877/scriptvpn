@@ -167,12 +167,12 @@ install_api_service() {
   else
     curl -fsSL --proto '=https' --tlsv1.2 https://raw.githubusercontent.com/kcepu877/scriptvpn/main/install-api.sh | bash
   fi
-   if command -v start >/dev/null 2>&1 || [[ -x /usr/local>
+  if command -v start >/dev/null 2>&1 || [[ -x /usr/local/sbin/apisellvpn ]]; then
     echo ""
-    start apisellvpn
+    apisellvpn
   else
     echo ""
-    echo "Perintah 'start' belum ditemukan. Cek /usr/loca>
+    echo "Perintah 'apisellvpn' belum ditemukan. Cek /usr/local/sbin/apisellvpn."
   fi
   read -n 1 -s -r -p " Press any key to return..."
 }
