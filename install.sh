@@ -8,7 +8,6 @@
 # Repository: https://github.com/kcepu877/scriptvpn
 # ========================================================
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd || echo "")"
-[[ -f "${SCRIPT_DIR}/scripts/lib/os-helper.sh" ]] && source "${SCRIPT_DIR}/scripts/lib/os-helper.sh"
 AS_VERSION="5.6.1"
 # --- Color Definitions ---
 NC='\033[0m'
@@ -132,82 +131,121 @@ fi
 # Enterprise Linux 9 & 10 Multi-Distro Verification & Repo Setup
 # Supports: Rocky Linux 9-10, RHEL 9-10, AlmaLinux 9-10, Oracle Linux 9-10
 # ========================================================
-detect_and_verify_el_os() {
-  EL_ID="unknown"
-  EL_MAJOR="0"
-  EL_PRETTY="Unknown Linux"
+detect_and_verify_os() {
+  OS_ID="unknown"
+  OS_MAJOR="0"
+  OS_PRETTY="Unknown Linux"
+  OS_FAMILY="unknown"
+
   if [[ -r /etc/os-release ]]; then
     # shellcheck disable=SC1091
     . /etc/os-release
-    EL_ID="${ID:-unknown}"
-    EL_MAJOR="${VERSION_ID%%.*}"
-    EL_PRETTY="${PRETTY_NAME:-${NAME:-Linux}}"
+    OS_ID="${ID:-unknown}"
+    OS_MAJOR="${VERSION_ID%%.*}"
+    OS_PRETTY="${PRETTY_NAME:-${NAME:-Linux}}"
   fi
 
-  case "$EL_ID" in
+  # Kompatibilitas variabel lama
+  EL_ID="$OS_ID"
+  EL_MAJOR="$OS_MAJOR"
+  EL_PRETTY="$OS_PRETTY"
+
+  case "$OS_ID" in
     rocky|rhel|almalinux|ol)
-      if [[ "$EL_MAJOR" != "9" && "$EL_MAJOR" != "10" ]]; then
-        print_error "Unsupported version: ${EL_PRETTY} (Major: ${EL_MAJOR})."
-        print_error "Supported OS: Rocky Linux 9-10, RHEL 9-10, AlmaLinux 9-10, Oracle Linux 9-10, Ubuntu 22.04/24.04."
+      OS_FAMILY="el"
+      if [[ "$OS_MAJOR" != "9" && "$OS_MAJOR" != "10" ]]; then
+        print_error "Unsupported version: ${OS_PRETTY} (Major: ${OS_MAJOR})."
+        print_error "Supported OS: Rocky/RHEL/AlmaLinux/Oracle 9-10, Ubuntu 20.04/22.04/24.04, Debian 11-13."
         exit 1
       fi
       ;;
-    ubuntu|debian)
-      if [[ "$EL_ID" == "ubuntu" && "$EL_MAJOR" != "22" && "$EL_MAJOR" != "24" ]] ||          [[ "$EL_ID" == "debian" && "$EL_MAJOR" != "11" && "$EL_MAJOR" != "12" ]]; then
-        print_warn "Running on ${EL_PRETTY}; tested targets are Ubuntu 22.04/24.04 & Debian 11/12."
+    ubuntu)
+      OS_FAMILY="deb"
+      if [[ "$OS_MAJOR" != "20" && "$OS_MAJOR" != "22" && "$OS_MAJOR" != "24" ]]; then
+        print_error "Unsupported version: ${OS_PRETTY} (Major: ${OS_MAJOR})."
+        print_error "Supported Ubuntu versions: 20.04, 22.04, 24.04."
+        exit 1
+      fi
+      ;;
+    debian)
+      OS_FAMILY="deb"
+      if [[ "$OS_MAJOR" != "11" && "$OS_MAJOR" != "12" && "$OS_MAJOR" != "13" ]]; then
+        print_error "Unsupported version: ${OS_PRETTY} (Major: ${OS_MAJOR})."
+        print_error "Supported Debian versions: 11 (Bullseye), 12 (Bookworm), 13 (Trixie)."
+        exit 1
       fi
       ;;
     *)
       if [[ "${FORCE_INSTALL:-0}" != "1" ]]; then
-        print_error "Unsupported distribution: ${EL_PRETTY} (ID=${EL_ID})."
-        print_error "Supported OS: Rocky Linux 9-10, RHEL 9-10, AlmaLinux 9-10, Oracle Linux 9-10."
+        print_error "Unsupported distribution: ${OS_PRETTY} (ID=${OS_ID})."
+        print_error "Supported OS: Rocky/RHEL/AlmaLinux/Oracle 9-10, Ubuntu 20.04/22.04/24.04, Debian 11-13."
         exit 1
+      fi
+      # Fallback jika FORCE_INSTALL=1 dipakai pada turunan Debian/RHEL lain
+      if command -v apt-get >/dev/null 2>&1; then
+        OS_FAMILY="deb"
+      elif command -v dnf >/dev/null 2>&1; then
+        OS_FAMILY="el"
       fi
       ;;
   esac
+
+  print_success "Verified OS: ${OS_PRETTY} (Family: ${OS_FAMILY^^}, Major: ${OS_MAJOR})."
 }
 
-enable_el_repositories() {
-  if [[ "${EL_ID,,}" == "ubuntu" || "${EL_ID,,}" == "debian" ]]; then
-    print_info "Configuring APT repositories for ${EL_PRETTY}..."
+enable_repositories() {
+  if [[ "$OS_FAMILY" == "deb" ]]; then
+    print_info "Configuring APT repositories for ${OS_PRETTY}..."
     export DEBIAN_FRONTEND=noninteractive
+    dpkg --configure -a >/dev/null 2>&1 || true
+    apt-get install -f -y >/dev/null 2>&1 || true
     apt-get update -y >/dev/null 2>&1 || true
-    apt-get install -y curl ca-certificates gnupg lsb-release software-properties-common ufw iptables-persistent >/dev/null 2>&1 || true
-    print_success "Repositories ready (${EL_PRETTY})."
+    apt-get install -y curl ca-certificates gnupg lsb-release software-properties-common >/dev/null 2>&1 || true
+
+    if [[ "$OS_ID" == "ubuntu" ]]; then
+      add-apt-repository -y universe >/dev/null 2>&1 || true
+      add-apt-repository -y multiverse >/dev/null 2>&1 || true
+    fi
+
+    apt-get update -y >/dev/null 2>&1 || true
+    print_success "Repositories ready (${OS_PRETTY})."
     return 0
   fi
-  print_info "Configuring Enterprise Linux ${EL_MAJOR} repositories for ${EL_PRETTY}..."
+
+  # Enterprise Linux (rocky, rhel, almalinux, ol)
+  print_info "Configuring Enterprise Linux ${OS_MAJOR} repositories for ${OS_PRETTY}..."
   dnf install -y dnf-plugins-core curl ca-certificates >/dev/null 2>&1 || true
 
-  case "$EL_ID" in
+  case "$OS_ID" in
     rocky|almalinux)
       dnf config-manager --set-enabled crb >/dev/null 2>&1 || \
         dnf config-manager setopt crb.enabled=1 >/dev/null 2>&1 || true
       dnf install -y epel-release >/dev/null 2>&1 || \
-        dnf install -y "https://dl.fedoraproject.org/pub/epel/epel-release-latest-${EL_MAJOR}.noarch.rpm" >/dev/null 2>&1 || true
+        dnf install -y "https://dl.fedoraproject.org/pub/epel/epel-release-latest-${OS_MAJOR}.noarch.rpm" >/dev/null 2>&1 || true
       ;;
     rhel)
       local arch_m; arch_m="$(uname -m)"
-      subscription-manager repos --enable "codeready-builder-for-rhel-${EL_MAJOR}-${arch_m}-rpms" >/dev/null 2>&1 || \
-        dnf config-manager --set-enabled "codeready-builder-for-rhel-${EL_MAJOR}-*" >/dev/null 2>&1 || \
-        dnf config-manager --set-enabled "rhui-codeready-builder-for-rhel-${EL_MAJOR}-*" >/dev/null 2>&1 || \
-        dnf config-manager setopt "codeready-builder-for-rhel-${EL_MAJOR}-${arch_m}-rpms.enabled=1" >/dev/null 2>&1 || true
-      dnf install -y "https://dl.fedoraproject.org/pub/epel/epel-release-latest-${EL_MAJOR}.noarch.rpm" >/dev/null 2>&1 || true
+      subscription-manager repos --enable "codeready-builder-for-rhel-${OS_MAJOR}-${arch_m}-rpms" >/dev/null 2>&1 || \
+        dnf config-manager --set-enabled "codeready-builder-for-rhel-${OS_MAJOR}-*" >/dev/null 2>&1 || \
+        dnf config-manager --set-enabled "rhui-codeready-builder-for-rhel-${OS_MAJOR}-*" >/dev/null 2>&1 || \
+        dnf config-manager setopt "codeready-builder-for-rhel-${OS_MAJOR}-${arch_m}-rpms.enabled=1" >/dev/null 2>&1 || true
+      dnf install -y "https://dl.fedoraproject.org/pub/epel/epel-release-latest-${OS_MAJOR}.noarch.rpm" >/dev/null 2>&1 || true
       ;;
     ol)
-      dnf config-manager --set-enabled "ol${EL_MAJOR}_codeready_builder" >/dev/null 2>&1 || \
-        dnf config-manager setopt "ol${EL_MAJOR}_codeready_builder.enabled=1" >/dev/null 2>&1 || true
-      dnf install -y "oracle-epel-release-el${EL_MAJOR}" >/dev/null 2>&1 || \
-        dnf install -y "https://dl.fedoraproject.org/pub/epel/epel-release-latest-${EL_MAJOR}.noarch.rpm" >/dev/null 2>&1 || true
+      dnf config-manager --set-enabled "ol${OS_MAJOR}_codeready_builder" >/dev/null 2>&1 || \
+        dnf config-manager setopt "ol${OS_MAJOR}_codeready_builder.enabled=1" >/dev/null 2>&1 || true
+      dnf install -y "oracle-epel-release-el${OS_MAJOR}" >/dev/null 2>&1 || \
+        dnf install -y "https://dl.fedoraproject.org/pub/epel/epel-release-latest-${OS_MAJOR}.noarch.rpm" >/dev/null 2>&1 || true
       ;;
   esac
 
   dnf makecache >/dev/null 2>&1 || true
-  print_success "Repositories ready (${EL_PRETTY} - EL${EL_MAJOR})."
+  print_success "Repositories ready (${OS_PRETTY} - EL${OS_MAJOR})."
 }
 
 detect_resources
-detect_and_verify_el_os
+detect_and_verify_os
+
 
 # Password Root Change
 print_header
@@ -258,12 +296,36 @@ unset root_pass root_pass2 backup_pass backup_pass2
 print_success "Backup password saved to /etc/xray/backup.pass (chmod 600)."
 sleep 1
 
-enable_el_repositories
+enable_repositories
 
 print_info "Installing core dependencies..."
-dnf install -y wget curl openssl sudo binutils coreutils gnupg2 bc htop lsof jq sqlite tar gzip bzip2 xz unzip python3 python3-pyyaml util-linux policycoreutils policycoreutils-python-utils >/dev/null 2>&1
-dnf install -y vnstat ruby rubygems >/dev/null 2>&1 || true
-command -v gem >/dev/null 2>&1 && gem install lolcat >/dev/null 2>&1 || true
+if [[ "$OS_FAMILY" == "deb" ]]; then
+  export DEBIAN_FRONTEND=noninteractive
+  dpkg --configure -a >/dev/null 2>&1 || true
+  apt-get install -f -y >/dev/null 2>&1 || true
+  apt-get update -y >/dev/null 2>&1 || true
+
+  apt-get install -y \
+    wget curl openssl sudo binutils coreutils gnupg ca-certificates \
+    bc htop lsof jq sqlite3 tar gzip bzip2 xz-utils unzip \
+    python3 python3-yaml util-linux net-tools iproute2 dnsutils \
+    cron rsyslog socat >/dev/null 2>&1
+
+  apt-get install -y vnstat ruby ruby-dev lolcat >/dev/null 2>&1 || true
+  if ! command -v lolcat >/dev/null 2>&1 && command -v gem >/dev/null 2>&1; then
+    gem install lolcat >/dev/null 2>&1 || true
+  fi
+else
+  dnf install -y \
+    wget curl openssl sudo binutils coreutils gnupg2 \
+    bc htop lsof jq sqlite tar gzip bzip2 xz unzip \
+    python3 python3-pyyaml util-linux \
+    policycoreutils policycoreutils-python-utils >/dev/null 2>&1
+
+  dnf install -y vnstat ruby rubygems >/dev/null 2>&1 || true
+  command -v gem >/dev/null 2>&1 && gem install lolcat >/dev/null 2>&1 || true
+fi
+
 if systemctl list-unit-files vnstat.service >/dev/null 2>&1; then
   systemctl enable vnstat --now >/dev/null 2>&1 || true
   systemctl restart vnstat >/dev/null 2>&1 || true
@@ -333,13 +395,32 @@ print_success "nologin shell registered."
 # login-checker scripts (which read /var/log/secure) and the ssh-ws auth-log
 # monitor get no data. Dropbear logs via syslog (authpriv) once -E is dropped.
 print_info "Configuring rsyslog for /var/log/secure..."
-dnf install rsyslog -y >/dev/null 2>&1
-if ! grep -rqs 'authpriv\.\*' /etc/rsyslog.conf /etc/rsyslog.d/ 2>/dev/null; then
-  echo 'authpriv.*    /var/log/secure' >/etc/rsyslog.d/00-scriptvpn-secure.conf
+if [[ "$OS_FAMILY" == "deb" ]]; then
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get install -y rsyslog >/dev/null 2>&1 || true
+else
+  dnf install -y rsyslog >/dev/null 2>&1 || true
 fi
-systemctl enable rsyslog --now >/dev/null 2>&1
-systemctl restart rsyslog >/dev/null 2>&1
-print_success "rsyslog active (authpriv -> /var/log/secure)."
+
+mkdir -p /etc/rsyslog.d
+touch /var/log/secure
+chmod 640 /var/log/secure
+
+if [[ "$OS_FAMILY" == "deb" ]]; then
+  # Ubuntu/Debian mencatat login SSH & Dropbear di facility auth + authpriv
+  cat >/etc/rsyslog.d/00-scriptvpn-secure.conf <<'EOF'
+auth,authpriv.*    /var/log/secure
+EOF
+else
+  if ! grep -rqs 'authpriv\.\*' /etc/rsyslog.conf /etc/rsyslog.d/ 2>/dev/null; then
+    echo 'authpriv.*    /var/log/secure' >/etc/rsyslog.d/00-scriptvpn-secure.conf
+  fi
+fi
+
+systemctl enable rsyslog --now >/dev/null 2>&1 || true
+systemctl restart rsyslog >/dev/null 2>&1 || true
+print_success "rsyslog active (auth/authpriv -> /var/log/secure)."
+
 
 # Make A Directory
 print_info "Preparing system directories..."
@@ -360,12 +441,18 @@ menu_install_logic() {
   local srcdir=""
   local tmpdir=""
 
-  if [[ -n "$SCRIPT_DIR" && -d "$SCRIPT_DIR/scripts/lib" ]]; then
+    if [[ -n "$SCRIPT_DIR" && -d "$SCRIPT_DIR/scripts/lib" ]]; then
     print_info "Using local repository source from ${SCRIPT_DIR}..."
     srcdir="$SCRIPT_DIR"
   else
     print_info "Fetching management menu and scripts (latest depth 1)..."
-    dnf install -y git tar gzip curl wget >/dev/null 2>&1 || true
+    if [[ "$OS_FAMILY" == "deb" ]]; then
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get install -y git tar gzip curl wget ca-certificates >/dev/null 2>&1 || true
+    else
+      dnf install -y git tar gzip curl wget ca-certificates >/dev/null 2>&1 || true
+    fi
+
     tmpdir=$(mktemp -d)
 
     # Primary: git clone depth 1 to fetch the absolute latest commit
@@ -381,6 +468,7 @@ menu_install_logic() {
       fi
     fi
   fi
+
 
   # Install shared libraries into /usr/local/sbin/lib (sourced, not commands).
   mkdir -p /usr/local/sbin/lib
@@ -518,32 +606,69 @@ else
 fi
 
 # Ini firewall
-print_info "Hardening Firewall (firewalld - strict allowlist)..."
-dnf install firewalld -y >/dev/null 2>&1
-systemctl enable firewalld --now >/dev/null 2>&1
+if [[ "$OS_FAMILY" == "deb" ]]; then
+  print_info "Hardening Firewall (UFW - strict allowlist)..."
+  export DEBIAN_FRONTEND=noninteractive
+  systemctl stop netfilter-persistent 2>/dev/null || true
+  systemctl disable netfilter-persistent 2>/dev/null || true
+  apt-get install -y ufw iptables >/dev/null 2>&1
 
-# Ensure the default zone denies anything not explicitly allowed.
-firewall-cmd --set-default-zone=public >/dev/null 2>&1
-firewall-cmd --permanent --zone=public --set-target=default >/dev/null 2>&1
+  ufw --force disable >/dev/null 2>&1 || true
+  ufw --force reset >/dev/null 2>&1
+  ufw default deny incoming >/dev/null 2>&1
+  ufw default allow outgoing >/dev/null 2>&1
+  ufw allow in on lo >/dev/null 2>&1
 
-# Remove any previously-opened wide ranges (idempotent cleanup on re-run).
-firewall-cmd --permanent --zone=public --remove-port=1-65535/tcp >/dev/null 2>&1
-firewall-cmd --permanent --zone=public --remove-port=1-65535/udp >/dev/null 2>&1
+  # --- Allowlist: all VPN / WebSocket / SSL / API / UDPGW / OpenVPN ports ---
+  for p in 22 5889 5888 1080 3303 109 143 80 8080 8880 2052 2082 2086 2095 443 8443 2053 2083 2087 2096 8888 1194 3128 8000 8585 40000 8388 8389 8390 8391 8392 18080 9091 81 2010 8081 2200 7100 7200 7300 810 811 812 813 814 815 816 817 818 819 11010 6969 24443 10053 5353 14300; do
+    ufw allow "${p}/tcp" >/dev/null 2>&1
+  done
+  for p in 53 5300 443 8443 1194 2200 7100 7200 7300 8388 8389 8390 8391 8392 51821 10053 5353 14053 14400; do
+    ufw allow "${p}/udp" >/dev/null 2>&1
+  done
 
-# --- Allowlist: all VPN / WebSocket / SSL / API / UDPGW / OpenVPN ports ---
-for p in 22 5889 5888 1080 3303 109 143 80 8080 8880 2052 2082 2086 2095 443 8443 2053 2083 2087 2096 8888 1194 3128 8000 8585 40000 8388 8389 8390 8391 8392 18080 9091 81 2010 8081 3128 2200 7100 7200 7300 810 811 812 813 814 815 816 817 818 819 11010 6969 24443 10053 5353 14300; do
-  firewall-cmd --permanent --zone=public --add-port="${p}/tcp" >/dev/null 2>&1
-done
-for p in 53 5300 443 8443 1194 2200 7100 7200 7300 8388 8389 8390 8391 8392 51821 1194 10053 443 5353 14053 14400; do
-  firewall-cmd --permanent --zone=public --add-port="${p}/udp" >/dev/null 2>&1
-done
-firewall-cmd --permanent --zone=trusted --add-interface=lo >/dev/null 2>&1 || true
-firewall-cmd --permanent --zone=public --add-masquerade >/dev/null 2>&1 || true
+  # Setara firewall-cmd --add-masquerade (untuk OpenVPN / WireGuard NAT)
+  sed -i 's/^#*DEFAULT_FORWARD_POLICY=.*/DEFAULT_FORWARD_POLICY="ACCEPT"/' /etc/default/ufw
+  sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1 || true
+  grep -q '^net.ipv4.ip_forward=1' /etc/sysctl.conf || echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.conf
+  WAN_IF=$(ip -4 route show default | awk '{print $5; exit}')
+  if [[ -n "$WAN_IF" ]] && ! grep -q 'POSTROUTING.*MASQUERADE' /etc/ufw/before.rules; then
+    sed -i "1i *nat\n:POSTROUTING ACCEPT [0:0]\n-A POSTROUTING -s 10.8.0.0/16 -o ${WAN_IF} -j MASQUERADE\nCOMMIT\n" /etc/ufw/before.rules
+  fi
 
-firewall-cmd --reload >/dev/null 2>&1
-[[ -x /usr/local/sbin/fix-firewall ]] && /usr/local/sbin/fix-firewall --quiet >/dev/null 2>&1 || true
-print_success "Firewall & SELinux policies configured (strict allowlist)."
-print_info "Internal services (Xray API 10085, WebAPI 9000, nginx 81/82) remain bound to 127.0.0.1."
+  ufw --force enable >/dev/null 2>&1
+  ufw reload >/dev/null 2>&1
+  [[ -x /usr/local/sbin/fix-firewall ]] && /usr/local/sbin/fix-firewall --quiet >/dev/null 2>&1 || true
+  print_success "UFW firewall policies configured (strict allowlist)."
+  print_info "Internal services (Xray API 10085, WebAPI 9000, nginx 81/82) remain bound to 127.0.0.1."
+else
+  print_info "Hardening Firewall (firewalld - strict allowlist)..."
+  dnf install firewalld -y >/dev/null 2>&1
+  systemctl enable firewalld --now >/dev/null 2>&1
+
+  # Ensure the default zone denies anything not explicitly allowed.
+  firewall-cmd --set-default-zone=public >/dev/null 2>&1
+  firewall-cmd --permanent --zone=public --set-target=default >/dev/null 2>&1
+
+  # Remove any previously-opened wide ranges (idempotent cleanup on re-run).
+  firewall-cmd --permanent --zone=public --remove-port=1-65535/tcp >/dev/null 2>&1
+  firewall-cmd --permanent --zone=public --remove-port=1-65535/udp >/dev/null 2>&1
+
+  # --- Allowlist: all VPN / WebSocket / SSL / API / UDPGW / OpenVPN ports ---
+  for p in 22 5889 5888 1080 3303 109 143 80 8080 8880 2052 2082 2086 2095 443 8443 2053 2083 2087 2096 8888 1194 3128 8000 8585 40000 8388 8389 8390 8391 8392 18080 9091 81 2010 8081 3128 2200 7100 7200 7300 810 811 812 813 814 815 816 817 818 819 11010 6969 24443 10053 5353 14300; do
+    firewall-cmd --permanent --zone=public --add-port="${p}/tcp" >/dev/null 2>&1
+  done
+  for p in 53 5300 443 8443 1194 2200 7100 7200 7300 8388 8389 8390 8391 8392 51821 1194 10053 443 5353 14053 14400; do
+    firewall-cmd --permanent --zone=public --add-port="${p}/udp" >/dev/null 2>&1
+  done
+  firewall-cmd --permanent --zone=trusted --add-interface=lo >/dev/null 2>&1 || true
+  firewall-cmd --permanent --zone=public --add-masquerade >/dev/null 2>&1 || true
+
+  firewall-cmd --reload >/dev/null 2>&1
+  [[ -x /usr/local/sbin/fix-firewall ]] && /usr/local/sbin/fix-firewall --quiet >/dev/null 2>&1 || true
+  print_success "Firewall & SELinux policies configured (strict allowlist)."
+  print_info "Internal services (Xray API 10085, WebAPI 9000, nginx 81/82) remain bound to 127.0.0.1."
+fi
 
 # Enterprise Sysctl Tuning (RAM/CPU aware)
 print_info "Applying network tuning for ${TIER} tier (${RAM_MB} MB RAM, ${CPU_CORES} CPU)..."
@@ -655,8 +780,15 @@ dropbear_install_logic() {
   # Emergency fallback: compile Dropbear 2019.78 from SHA-256-pinned upstream source if prebuilt unavailable
   if [[ "$prebuilt_ok" -ne 1 ]]; then
     print_warn "Prebuilt Dropbear ${db_ver} unavailable for $(uname -m); building hardened ${db_ver} from pinned source..."
-    dnf groupinstall "Development Tools" -y >/dev/null 2>&1 || dnf install -y gcc make >/dev/null 2>&1
-    dnf install -y zlib-devel libxcrypt-devel curl bzip2 >/dev/null 2>&1
+    if [[ "$OS_FAMILY" == "deb" ]]; then
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update -y >/dev/null 2>&1 || true
+      apt-get install -y build-essential gcc make zlib1g-dev libcrypt-dev curl bzip2 >/dev/null 2>&1
+    else
+      dnf groupinstall "Development Tools" -y >/dev/null 2>&1 || dnf install -y gcc make >/dev/null 2>&1
+      dnf install -y zlib-devel libxcrypt-devel curl bzip2 >/dev/null 2>&1
+    fi
+
     local db_src_sha="525965971272270995364a0eb01f35180d793182e63dd0b0c3eb0292291644a4"
     local db_tmp
     db_tmp=$(mktemp -d /tmp/dropbear-src.XXXXXX)
@@ -691,6 +823,13 @@ LOEOF
     ln -sf /usr/bin/dropbearkey /usr/sbin/dropbearkey
     cd /root
     rm -rf "$db_tmp"
+  fi
+
+  # Hindari konflik service init.d bawaan Debian/Ubuntu jika ada
+  if [[ "$OS_FAMILY" == "deb" && -f /etc/init.d/dropbear ]]; then
+    systemctl stop dropbear >/dev/null 2>&1 || true
+    update-rc.d -f dropbear remove >/dev/null 2>&1 || true
+    rm -f /etc/init.d/dropbear /lib/systemd/system/dropbear.service
   fi
 
   cat >/etc/systemd/system/dropbear.service <<'EOF'
@@ -744,6 +883,7 @@ fi
 clear
 cd /root
 rm -fr dropbear*
+
 
 # Install SSH-over-WebSocket proxy: GO-TUNNEL PRO (kcepu877/websocket-proxy)
 # Static Go binary (CGO_ENABLED=0) — runs natively on Rocky Linux 9.
@@ -1310,7 +1450,12 @@ EOF
   local xray_tmp
   xray_tmp=$(mktemp -d /tmp/xray-install.XXXXXX)
   chmod 700 "$xray_tmp"
+  if [[ "$OS_FAMILY" == "deb" ]]; then
+  apt-get install -y unzip >/dev/null 2>&1 || true
+else
   dnf install -y unzip >/dev/null 2>&1 || true
+fi
+
   if curl -fsSL --proto '=https' --tlsv1.2 -o "${xray_tmp}/${xray_zip}" "${xray_base}/${xray_zip}" && \
      curl -fsSL --proto '=https' --tlsv1.2 -o "${xray_tmp}/${xray_zip}.dgst" "${xray_base}/${xray_zip}.dgst"; then
     local exp_sha256 act_sha256
@@ -1408,7 +1553,10 @@ fi
 # when proxying to 127.0.0.1:1/2/3.
 print_info "Configuring SELinux booleans and port labels for the proxy stack..."
 if command -v getenforce >/dev/null 2>&1 && [[ "$(getenforce 2>/dev/null)" != "Disabled" ]]; then
+  if [[ "$OS_FAMILY" == "el" ]]; then
   dnf install -y policycoreutils policycoreutils-python-utils >/dev/null 2>&1 || true
+fi
+
   setsebool -P httpd_can_network_connect 1 2>/dev/null || true
   setsebool -P httpd_can_network_connect_db 1 2>/dev/null || true
   setsebool -P httpd_can_network_relay 1 2>/dev/null || true
@@ -1449,10 +1597,17 @@ fi
 
 # Setup Nginx
 nginx_install_logic() {
-  print_info "Configuring Nginx Enterprise Node..."
-  dnf install nginx -y >/dev/null 2>&1
+    print_info "Configuring Nginx Enterprise Node..."
+  if [[ "$OS_FAMILY" == "deb" ]]; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -y >/dev/null 2>&1 || true
+    apt-get install -y nginx >/dev/null 2>&1
+    rm -f /etc/nginx/sites-enabled/default /etc/nginx/conf.d/default.conf
+  else
+    dnf install -y nginx >/dev/null 2>&1
+  fi
 
-  declare -F ensure_nginx_user >/dev/null 2>&1 && ensure_nginx_user
+
   cat >/etc/nginx/nginx.conf <<EOF
 user nginx;
 worker_processes auto;
@@ -1907,6 +2062,15 @@ server {
     }
 }
 EOF
+
+if [[ "$OS_FAMILY" == "deb" ]]; then
+    # Pastikan user 'nginx' ada di Ubuntu/Debian agar 'user nginx;' di nginx.conf tidak error
+    id -u nginx >/dev/null 2>&1 || useradd -r -s /sbin/nologin nginx
+
+    # Ubah sintaks listen 82 khusus Ubuntu & Debian
+    sed -i 's/listen 127\.0\.0\.1:82 default_server proxy_protocol http2 on;/listen 127.0.0.1:82 default_server proxy_protocol http2;/g' /etc/nginx/kcepu877.conf
+  fi
+  
   [[ -x /usr/local/sbin/fix-firewall ]] && /usr/local/sbin/fix-firewall --quiet >/dev/null 2>&1 || true
   systemctl daemon-reload
   systemctl enable nginx --now >/dev/null 2>&1
@@ -1925,8 +2089,19 @@ fi
 
 # Setup HAProxy
 haproxy_install_logic() {
-  print_info "Configuring HAProxy Enterprise Balancing..."
-  dnf install haproxy -y >/dev/null 2>&1
+    print_info "Configuring HAProxy Enterprise Balancing..."
+  if [[ "$OS_FAMILY" == "deb" ]]; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -y >/dev/null 2>&1 || true
+    apt-get install -y haproxy >/dev/null 2>&1
+  else
+    dnf install -y haproxy >/dev/null 2>&1
+  fi
+
+  id -u haproxy >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin --user-group haproxy
+  mkdir -p /etc/haproxy /run/haproxy /var/lib/haproxy
+  chown -R haproxy:haproxy /run/haproxy /var/lib/haproxy
+
 
   mkdir -p /etc/haproxy /run/haproxy
   cat /etc/xray/xray.crt /etc/xray/xray.key | tee /etc/haproxy/haproxy.pem >/dev/null
@@ -2262,10 +2437,17 @@ api_server_install_logic() {
   fi
 
   # Fallback manual install
-  if ! command -v go &>/dev/null; then
+    if ! command -v go &>/dev/null; then
     print_info "Installing Go..."
-    dnf install -y golang >/dev/null 2>&1
+    if [[ "$OS_FAMILY" == "deb" ]]; then
+      export DEBIAN_FRONTEND=noninteractive
+      apt-get update -y >/dev/null 2>&1 || true
+      apt-get install -y golang-go >/dev/null 2>&1
+    else
+      dnf install -y golang >/dev/null 2>&1
+    fi
   fi
+
 
   API_DIR="${script_dir}/files"
   if [[ ! -d "$API_DIR" ]]; then
@@ -2389,13 +2571,26 @@ ovpn_install_logic() {
   echo "=================================================="
   WEB_DIR="/var/www/html/kcepu877/openvpn"
   EASYRSA_DIR="/etc/openvpn/easy-rsa"
-  dnf install -y openvpn easy-rsa >/dev/null 2>&1
-  dnf install -y iptables-nft >/dev/null 2>&1 || dnf install -y iptables-services >/dev/null 2>&1 || true
-  mkdir -p $WEB_DIR
-  mkdir -p $EASYRSA_DIR
-  mkdir -p /etc/openvpn/server
-  cp -r /usr/share/easy-rsa/3/* $EASYRSA_DIR/
-  cd $EASYRSA_DIR
+
+  if [[ "$OS_FAMILY" == "deb" ]]; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -y >/dev/null 2>&1 || true
+    apt-get install -y openvpn easy-rsa iptables >/dev/null 2>&1
+  else
+    dnf install -y openvpn easy-rsa >/dev/null 2>&1
+    dnf install -y iptables-nft >/dev/null 2>&1 || dnf install -y iptables-services >/dev/null 2>&1 || true
+  fi
+
+  mkdir -p "$WEB_DIR" "$EASYRSA_DIR" /etc/openvpn/server
+  rm -rf "${EASYRSA_DIR:?}"/*
+
+  # Path Easy-RSA berbeda antara EL (/usr/share/easy-rsa/3) dan Debian/Ubuntu (/usr/share/easy-rsa)
+  if [[ -d /usr/share/easy-rsa/3 ]]; then
+    cp -r /usr/share/easy-rsa/3/* "$EASYRSA_DIR/"
+  else
+    cp -r /usr/share/easy-rsa/* "$EASYRSA_DIR/"
+  fi
+  cd "$EASYRSA_DIR" || return 1
 
   # Non-interactive PKI: batch mode + pre-filled fields so certificate
   # credentials are generated and confirmed automatically (no prompts).
@@ -2432,6 +2627,7 @@ ovpn_install_logic() {
   else
     print_error "OpenVPN certificate generation failed; client profiles may not work."
   fi
+
   PLUGIN_PAM="/usr/lib64/openvpn/plugins/openvpn-plugin-auth-pam.so"
   if [[ ! -f "$PLUGIN_PAM" ]]; then
     local found_pam
@@ -2478,7 +2674,7 @@ EOF
   [[ -z "$MYIP" ]] && MYIP=$(hostname -I | awk '{print $1}')
 
   # Client OVPN Generation (TCP only - using IP VPS for CDN/proxied domain compatibility)
-  cat >$WEB_DIR/tcp.ovpn <<EOF
+  cat >"$WEB_DIR/tcp.ovpn" <<EOF
 client
 dev tun
 proto tcp
@@ -2507,33 +2703,60 @@ EOF
 
   # Routing & Firewall
   echo 1 >/proc/sys/net/ipv4/ip_forward
-  sed -i 's/#net.ipv4.ip_forward=1/net.ipv4.ip_forward=1/g' /etc/sysctl.conf
+  sed -i 's/^#*net.ipv4.ip_forward=1/net.ipv4.ip_forward=1/g' /etc/sysctl.conf
+  grep -q '^net.ipv4.ip_forward=1' /etc/sysctl.conf || echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.conf
   sysctl -p >/dev/null 2>&1
-  firewall-cmd --zone=public --add-port=1194/tcp --permanent >/dev/null 2>&1 || true
-  firewall-cmd --add-masquerade --permanent >/dev/null 2>&1 || true
-  firewall-cmd --reload >/dev/null 2>&1 || true
+
+  if [[ "$OS_FAMILY" == "deb" ]]; then
+    ufw allow 1194/tcp >/dev/null 2>&1 || true
+    WAN_IF=$(ip -4 route show default | awk '{print $5; exit}')
+    if [[ -n "$WAN_IF" ]] && ! grep -q '10\.9\.0\.0/24.*MASQUERADE' /etc/ufw/before.rules 2>/dev/null; then
+      if grep -q '^\*nat' /etc/ufw/before.rules 2>/dev/null; then
+        sed -i "/^\*nat/a -A POSTROUTING -s 10.9.0.0/24 -o ${WAN_IF} -j MASQUERADE" /etc/ufw/before.rules
+      else
+        sed -i "1i *nat\n:POSTROUTING ACCEPT [0:0]\n-A POSTROUTING -s 10.9.0.0/24 -o ${WAN_IF} -j MASQUERADE\nCOMMIT\n" /etc/ufw/before.rules
+      fi
+    fi
+    ufw reload >/dev/null 2>&1 || true
+  else
+    firewall-cmd --zone=public --add-port=1194/tcp --permanent >/dev/null 2>&1 || true
+    firewall-cmd --add-masquerade --permanent >/dev/null 2>&1 || true
+    firewall-cmd --reload >/dev/null 2>&1 || true
+  fi
 
   systemctl enable openvpn-server@server-tcp-1194 >/dev/null 2>&1
   systemctl restart openvpn-server@server-tcp-1194 >/dev/null 2>&1
   check_service "openvpn-server@server-tcp-1194" || print_warn "OpenVPN TCP not active."
 }
 
+WEB_DIR="/var/www/html/kcepu877/openvpn"
 if [[ -f "/etc/openvpn/server/server-tcp-1194.conf" && -f "$WEB_DIR/tcp.ovpn" ]]; then
   echo -e "\e[32m[SKIP]\e[0m OpenVPN is already installed."
 else
   ovpn_install_logic
 fi
 
-# ---- Install & Configure Squid Proxy (Port 3128 - Hardened Destination ACL) ----
 squid_install_logic() {
   echo -e "\e[32m[INFO]\e[0m Installing & Hardening Squid Proxy (Port 3128)..."
-  dnf install squid -y >/dev/null 2>&1
+  if [[ "$OS_FAMILY" == "deb" ]]; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update -y >/dev/null 2>&1 || true
+    apt-get install -y squid >/dev/null 2>&1
+    mkdir -p /etc/squid /var/spool/squid /var/log/squid
+    chown -R proxy:proxy /var/spool/squid /var/log/squid 2>/dev/null || true
+  else
+    dnf install -y squid >/dev/null 2>&1
+    mkdir -p /etc/squid /var/spool/squid /var/log/squid
+    chown -R squid:squid /var/spool/squid /var/log/squid 2>/dev/null || true
+  fi
 
   local vps_ip
   vps_ip=$(curl -fsSL --max-time 4 https://checkip.amazonaws.com 2>/dev/null | tr -d '[:space:]')
   [[ -z "$vps_ip" ]] && vps_ip=$(hostname -I 2>/dev/null | awk '{print $1}')
 
   cat >/etc/squid/squid.conf <<EOF
+acl to_localhost dst 127.0.0.0/8 0.0.0.0/32 ::1
+acl to_linklocal dst 169.254.0.0/16 fe80::/64
 acl SSL_ports port 443 8443 22 109 143 3303 1194 8585
 acl Safe_ports port 80 8080 8880 8888 443 8443 22 109 143 3303 1194 8585
 acl CONNECT method CONNECT
@@ -2565,13 +2788,18 @@ EOF
 
   systemctl enable squid >/dev/null 2>&1
   systemctl restart squid >/dev/null 2>&1
-  firewall-cmd --zone=public --add-port=3128/tcp --permanent >/dev/null 2>&1 || true
-  firewall-cmd --reload >/dev/null 2>&1 || true
+
+  if [[ "$OS_FAMILY" == "deb" ]]; then
+    ufw allow 3128/tcp >/dev/null 2>&1 || true
+    ufw reload >/dev/null 2>&1 || true
+  else
+    firewall-cmd --zone=public --add-port=3128/tcp --permanent >/dev/null 2>&1 || true
+    firewall-cmd --reload >/dev/null 2>&1 || true
+  fi
 }
 
 squid_install_logic
 
-# ---- Install & Configure NoobzVpn Server (Port 8585 -> Nginx /noobz) ----
 noobz_install_logic() {
   print_info "Installing & Configuring NoobzVpn Server..."
   mkdir -p /etc/noobzvpns
@@ -2701,7 +2929,12 @@ echo ""
 echo -e " Run 'menu' to open the management panel."
 echo -e " Tip: configure Telegram (System -> Telegram Setup) for notifications."
 echo ""
-dnf install nano -y
+if [[ "$OS_FAMILY" == "deb" ]]; then
+  DEBIAN_FRONTEND=noninteractive apt-get install -y nano >/dev/null 2>&1 || true
+else
+  dnf install -y nano >/dev/null 2>&1 || true
+fi
+
 cat >>/root/.bashrc <<'EOF'
 
 # Auto-launch menu on first login
