@@ -1,6 +1,5 @@
 #!/bin/bash
 clear
-
 # === Warna ===
 green="\e[38;5;82m"
 red="\e[38;5;196m"
@@ -12,6 +11,54 @@ purple="\e[38;5;141m"
 bold_white="\e[1;37m"
 pink="\e[38;5;205m"
 reset="\e[0m"
+
+PKG_MANAGER=""
+
+detect_pkg_manager() {
+    if command -v dnf >/dev/null 2>&1; then
+        PKG_MANAGER="dnf"
+    elif command -v apt-get >/dev/null 2>&1; then
+        PKG_MANAGER="apt"
+        export DEBIAN_FRONTEND=noninteractive
+    else
+        echo -e "${red}❌ FATAL: Package manager (dnf/apt) tidak ditemukan!${neutral}"
+        exit 1
+    fi
+    echo -e "${blue}📦 Package manager terdeteksi: ${bold_white}${PKG_MANAGER}${neutral}"
+}
+
+install_packages() {
+    local pkgs=("$@")
+    if [ "$PKG_MANAGER" = "dnf" ]; then
+        dnf install -y "${pkgs[@]}" 2>/dev/null
+    elif [ "$PKG_MANAGER" = "apt" ]; then
+        apt-get update -qq && apt-get install -y -qq "${pkgs[@]}" 2>/dev/null
+    fi
+}
+
+install_node22_system() {
+    if [ "$PKG_MANAGER" = "dnf" ]; then
+        dnf install -y epel-release
+        curl -fsSL https://rpm.nodesource.com/setup_22.x | bash -
+        dnf install -y nodejs
+    elif [ "$PKG_MANAGER" = "apt" ]; then
+        apt-get update -qq && apt-get install -y -qq ca-certificates curl gnupg
+        curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+        apt-get install -y -qq nodejs
+    fi
+}
+
+open_firewall_port() {
+    local port="$1"
+    if command -v firewall-cmd >/dev/null 2>&1 && systemctl is-active --quiet firewalld 2>/dev/null; then
+        firewall-cmd --permanent --add-port="${port}/tcp" 2>/dev/null
+        firewall-cmd --reload 2>/dev/null
+    elif command -v ufw >/dev/null 2>&1; then
+        if ufw status 2>/dev/null | grep -qi "active"; then
+            ufw allow "${port}/tcp" >/dev/null 2>&1
+        fi
+    fi
+}
 
 print_header() {
     echo -e "${green}⛓️  SCURITY-NETWORK v12.0.3 :: [Ω-Protocol]${neutral}"
@@ -73,48 +120,57 @@ get_system_node() {
 
 setup_bot() {
     print_header
+    detect_pkg_manager
     print_rainbow "🚀 Initializing APISELLVPN Setup..."
-
-    mkdir -p /usr/local/sbin/apisellvpn
+    mkdir -p /usr/local/sbin/api-sellvpn
     mkdir -p /etc/api
-    cd /usr/local/sbin/apisellvpn || exit 1
+    cd /usr/local/sbin/api-sellvpn || exit 1
     echo -e "${blue}📁 Lokasi install: $(pwd)${neutral}"
 
-    dnf install -y bc lsof curl 2>/dev/null
+    install_packages bc lsof curl
 
     # === CEK NODE SISTEM, BUKAN NVM ===
     NODE_BIN=$(get_system_node)
     NODE_VERSION=$(echo "$NODE_BIN" | xargs -r -I{} sh -c '{} -v 2>/dev/null | grep -oP "(?<=v)\\d+"' || echo "0")
+
     # Kalo NODE_BIN kosong / versi < 22, install ulang Node sistem
     if [ -z "$NODE_BIN" ] || [ "${NODE_VERSION:-0}" -lt 22 ]; then
-        echo -e "${yellow}📦 Installing Node.js v22 AlmaLinux (Sistem, BUKAN NVM)...${neutral}"
-        dnf install -y epel-release
-        curl -fsSL https://rpm.nodesource.com/setup_22.x | bash -
-        dnf install -y nodejs
+        echo -e "${yellow}📦 Installing Node.js v22 (${PKG_MANAGER} Sistem, BUKAN NVM)...${neutral}"
+        install_node22_system
         NODE_BIN=$(get_system_node)
         NODE_VERSION=$($NODE_BIN -v 2>/dev/null | grep -oP '(?<=v)\d+' || echo "0")
-        $NODE_BIN /usr/bin/npm install -g npm@latest 2>/dev/null || npm install -g npm@latest
+        if [ -x /usr/bin/npm ]; then
+            "$NODE_BIN" /usr/bin/npm install -g npm@latest 2>/dev/null || /usr/bin/npm install -g npm@latest 2>/dev/null
+        elif command -v npm >/dev/null 2>&1; then
+            npm install -g npm@latest 2>/dev/null
+        fi
     else
-        echo -e "${green}✅ Node.js Sistem v$NODE_VERSION sudah OK: $NODE_BIN${neutral}"
+        echo -e "${green}✅ Node.js Sistem v$NODE_VERSION OK: $NODE_BIN${neutral}"
     fi
+
     echo -e "${blue}📍 Node yang dipake: $NODE_BIN ($($NODE_BIN -v))${neutral}"
     # Simpen buat dipake di server_app
     echo "$NODE_BIN" > /tmp/.node_bin_apisellvpn
 
-    if [ ! -f /usr/local/sbin/apisellvpn/server.js ]; then
+    if [ ! -f /usr/local/sbin/api-sellvpn/server.js ]; then
         echo -e "${blue}📁 Downloading API-TUNNELING package...${neutral}"
-        curl -sL "https://raw.githubusercontent.com/kcepu877/scriptvpn/refs/heads/main/scripts/menu/apisellvpn/server.js" -o /usr/local/sbin/apisellvpn/server.js
+        curl -sL "https://raw.githubusercontent.com/kcepu877/scriptvpn/refs/heads/main/scripts/menu/apisellvpn/server.js" -o /usr/local/sbin/api-sellvpn/server.js
     else
-        echo -e "${green}✅ server.js sudah ada, skip download${neutral}"
+        echo -e "${green}✅ server.js sudah ada${neutral}"
     fi
-    chmod +x /usr/local/sbin/apisellvpn/server.js
-    ls -lh /usr/local/sbin/apisellvpn/server.js
 
-    if [ ! -d /usr/local/sbin/apisellvpn/node_modules/express ]; then
+    chmod +x /usr/local/sbin/api-sellvpn/server.js
+    ls -lh /usr/local/sbin/api-sellvpn/server.js
+
+    if [ ! -d /usr/local/sbin/api-sellvpn/node_modules/express ]; then
         echo -e "${yellow}📦 Installing dependencies...${neutral}"
-        cd /usr/local/sbin/apisellvpn
+        cd /usr/local/sbin/api-sellvpn || exit 1
         # Pake npm nya Node sistem, bukan npm NVM
-        /usr/bin/npm install express axios 2>/dev/null || npm install express axios
+        if [ -x /usr/bin/npm ]; then
+            /usr/bin/npm install express axios 2>/dev/null || npm install express axios
+        else
+            npm install express axios 2>/dev/null
+        fi
     fi
 
     # === PAKE KEY LAMA, JANGAN GENERATE BARU - JANGAN DIUBAH ===
@@ -128,26 +184,23 @@ setup_bot() {
         echo -e "${yellow}Secret lama lo ilang. Restore dulu, jangan lanjut!${neutral}"
         exit 1
     fi
+
     chmod 600 /etc/api/key /etc/api/secret
     AUTH_KEY=$(cat /etc/api/key)
-    echo -e "${green}✅ Pake AUTH_KEY lama: ${AUTH_KEY:0:8}...${neutral}"
-
+    echo -e "${green}✅ AUTH_KEY: ${AUTH_KEY}${neutral}"
     SERVER_IP=$(curl -sS ipv4.icanhazip.com)
     DOMAIN=$(cat /etc/xray/domain 2>/dev/null || echo "(Domain not set)")
     KEYAPI="8371381127:AAGQJ8hEpi28847m4aed_sJBX5AjVcAFfCE"
     CHATID="8166206712"
-
     MESSAGE="🚀 *APISELLVPN Installed Successfully* 🚀
 🔑 *Auth Key:* \`$AUTH_KEY\`
 🌐 *Server IP:* \`$SERVER_IP\`
 🌍 *Domain:* \`$DOMAIN\`"
-
     curl -s -X POST "https://api.telegram.org/bot$KEYAPI/sendMessage" \
         -d "chat_id=$CHATID" \
         -d "text=$MESSAGE" \
-        -d "parse_mode=Markdown"
-
-    echo -e "\n${green}✅ Setup Complete! Auth Key sent to your Telegram.${neutral}"
+        -d "parse_mode=Markdown" > /dev/null 2>&1
+    echo -e "\n${green}✅ Setup Complete! ${neutral}"
     echo -e "${blue}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${neutral}\n"
 }
 
@@ -160,14 +213,14 @@ server_app() {
     fi
     if [ ! -x "$NODE_BIN" ]; then
         echo -e "${red}❌ FATAL: Node sistem gak ketemu di $NODE_BIN${neutral}"
-        echo -e "${yellow}Jalanin: dnf install -y nodejs${neutral}"
+        echo -e "${yellow}Jalanin install nodejs v22 via dnf atau apt terlebih dahulu.${neutral}"
         exit 1
     fi
-    echo -e "${blue}📍 Service pake Node: $NODE_BIN${neutral}"
 
+    echo -e "${blue}📍 Service pake Node: $NODE_BIN${neutral}"
     cat >/usr/bin/apisellvpn <<EOF
 #!/bin/bash
-cd /usr/local/sbin/apisellvpn || exit 1
+cd /usr/local/sbin/api-sellvpn || exit 1
 exec $NODE_BIN server.js
 EOF
     chmod +x /usr/bin/apisellvpn
@@ -176,14 +229,16 @@ EOF
 [Unit]
 Description=App Bot sellvpn Service
 After=network.target
+
 [Service]
-ExecStart=$NODE_BIN /usr/local/sbin/apisellvpn/server.js
-WorkingDirectory=/usr/local/sbin/apisellvpn
+ExecStart=$NODE_BIN /usr/local/sbin/api-sellvpn/server.js
+WorkingDirectory=/usr/local/sbin/api-sellvpn
 Restart=always
 RestartSec=3
 User=root
 Environment=NODE_ENV=production
 Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/bin
+
 [Install]
 WantedBy=multi-user.target
 EOF
@@ -195,17 +250,16 @@ EOF
         sleep 1
     fi
 
-    firewall-cmd --permanent --add-port=5888/tcp 2>/dev/null; firewall-cmd --reload 2>/dev/null; true
-
+    open_firewall_port 5888
     systemctl daemon-reload >/dev/null 2>&1
     systemctl enable apisellvpn.service >/dev/null 2>&1
     systemctl stop apisellvpn.service >/dev/null 2>&1; true
     systemctl restart apisellvpn.service >/dev/null 2>&1
     sleep 3
 
-    echo -e "\n${blue}🔍 Server Status: $(cek_status apisellvpn.service)${neutral}"
-    echo -e "${blue}🔍 Health: $(curl -s http://127.0.0.1:5888/health)${neutral}"
-    echo -e "${green}✨ All systems operational!${neutral}\n"
+    echo -e "\n${blue}Server Status: $(cek_status apisellvpn.service)${neutral}"
+    echo -e "${blue}Health: $(curl -s http://127.0.0.1:5888/health)${neutral}"
+    echo -e "${green}All systems operational!${neutral}\n"
 }
 
 setup_bot
